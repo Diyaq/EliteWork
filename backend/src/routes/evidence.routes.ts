@@ -5,6 +5,8 @@ import { AuthRequest } from "../services/auth.service";
 import {
     EvidenceService,
     EvidenceAccessDeniedError,
+    EvidenceNotFoundError,
+    EvidenceRetentionExpiredError,
     EvidenceTradeNotFoundError,
     EvidenceScanError,
 } from "../services/evidence.service";
@@ -106,6 +108,26 @@ export function createEvidenceRouter(
 
             const cid = req.params.cid as string;
             const range = req.headers["range"] as string | undefined;
+
+            try {
+                await evidenceService.authorizeEvidenceAccess(cid, callerAddress);
+            } catch (err) {
+                if (err instanceof EvidenceNotFoundError || err instanceof EvidenceAccessDeniedError) {
+                    appLogger.warn({ cid, reason: err.name }, "[EvidenceRoute] Stream access denied");
+                    res.status(err.status).json({ error: err.message });
+                    return;
+                }
+                if (err instanceof EvidenceRetentionExpiredError) {
+                    const details = {
+                        retentionDays: err.retentionDays,
+                        expiredAt: err.expiredAt.toISOString(),
+                    };
+                    appLogger.warn({ cid, ...details }, "[EvidenceRoute] Evidence past retention period");
+                    res.status(err.status).json({ error: err.message, details });
+                    return;
+                }
+                throw err;
+            }
 
             try {
                 const upstream = await evidenceService.streamFromIPFS(cid, range);

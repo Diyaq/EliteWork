@@ -37,6 +37,11 @@ export const RATE_LIMIT_CONFIG = {
     max: env.RATE_LIMIT_EVIDENCE_UPLOAD_MAX,
     message: "Evidence upload quota exceeded, try again later.",
   },
+  pilotRegister: {
+    windowMs: env.RATE_LIMIT_PILOT_REGISTER_WINDOW_MS,
+    max: env.RATE_LIMIT_PILOT_REGISTER_MAX,
+    message: "Too many pilot registration attempts, try again later.",
+  },
   tradeExport: {
     windowMs: 60 * 60 * 1000,
     max: 30,

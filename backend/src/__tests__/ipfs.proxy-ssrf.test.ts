@@ -226,6 +226,7 @@ describe("IPFS Proxy SSRF Protection (#487)", () => {
             process.env.IPFS_GATEWAY_URLS = "http://169.254.169.254/latest";
 
             const service = buildEvidenceService();
+            jest.spyOn(service, "authorizeEvidenceAccess").mockResolvedValue(undefined);
             const app = express();
             app.use(createEvidenceRouter(service));
 

@@ -141,16 +141,23 @@ configured via `EVIDENCE_METADATA_RETENTION_DAYS`). After expiration:
 - `url` / `downloadUrl` is set to `null`
 - `retentionExpired` flag is set to `true`
 
-Admins (wallets in `ADMIN_STELLAR_PUBKEYS`) always see unredacted metadata.
+Evidence is still available exactly at the end of the window and expires
+immediately after it. The window is suspended while the trade is `DISPUTED` or
+its dispute is `OPEN` or `UNDER_REVIEW`, so evidence stays available to the
+parties and the mediator until the dispute is settled.
+
+`EVIDENCE_METADATA_RETENTION_DAYS` must be greater than `0` (max `36500`); the
+backend refuses to start otherwise. Expiry blocks access through the API. It
+does not delete the record or unpin the file from IPFS.
 
 ## Stream evidence from IPFS
 
 `GET /evidence/:cid/stream`
 
 Proxies a video file from the IPFS gateway with HTTP Range support,
-enabling video seeking in the browser. The caller must be a party to the
-trade the evidence belongs to (validated internally via the CID-to-trade
-mapping).
+enabling video seeking in the browser. The caller must be the buyer or seller
+of a trade the evidence belongs to, or a mediator/admin (validated via the
+CID-to-trade mapping). The gateway is not contacted until this check passes.
 
 **Authentication:** Bearer token required.
 
@@ -170,7 +177,13 @@ mapping).
 
 - `200` — Full file stream (no `Range` header)
 - `206` — Partial content (when `Range` header provided)
+- `403` — Caller is not a party to the trade, a mediator or an admin
+- `404` — No evidence record exists for this CID
+- `410` — The evidence is past its [retention period](#retention-and-redaction);
+  `details` carries `retentionDays` and `expiredAt`
 - `502` — Upstream IPFS gateway unavailable
+
+Refused requests are logged with the CID and reason under `[EvidenceRoute]`.
 
 The response includes standard streaming headers:
 - `Accept-Ranges: bytes`
@@ -215,7 +228,7 @@ This endpoint is used by the dispute UI to show evidence during mediation.
 
 | Endpoint | Bucket | Window | Max requests |
 |---|---|---|---|
-| `POST /evidence/video` | `evidenceUpload` | 1 hour | 10 |
+| `POST /evidence/video` | `evidenceUpload` | 1 hour | 20 |
 
 See [overview.md](./overview.md#rate-limits) for the envelope shape.
 

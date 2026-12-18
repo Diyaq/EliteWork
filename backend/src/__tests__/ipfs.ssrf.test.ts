@@ -113,6 +113,7 @@ describe("IPFS proxy SSRF prevention (#487)", () => {
     it("returns 502 from GET /evidence/:cid/stream without issuing an internal request", async () => {
         process.env.IPFS_GATEWAY_URLS = "http://127.0.0.1:8080/ipfs";
         const getSpy = jest.spyOn(axios, "get");
+        jest.spyOn(service, "authorizeEvidenceAccess").mockResolvedValue(undefined);
 
         const app = express();
         app.use(createEvidenceRouter(service));

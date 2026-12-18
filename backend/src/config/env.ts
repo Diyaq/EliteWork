@@ -108,7 +108,8 @@ export const envSchema = z.object({
 
   // Evidence / manifest retention
   EVIDENCE_MAX_BYTES: z.coerce.number().default(52428800),
-  EVIDENCE_METADATA_RETENTION_DAYS: z.coerce.number().default(90),
+  // Must be positive: 0 or a negative value would expire evidence on upload.
+  EVIDENCE_METADATA_RETENTION_DAYS: z.coerce.number().positive().max(36500).default(90),
   EVIDENCE_SCAN_REQUIRED: z
     .string()
     .default('false')
@@ -175,6 +176,8 @@ export const envSchema = z.object({
   RATE_LIMIT_DISPUTE_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_EVIDENCE_UPLOAD_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
   RATE_LIMIT_EVIDENCE_UPLOAD_MAX: z.coerce.number().int().positive().default(20),
+  RATE_LIMIT_PILOT_REGISTER_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
+  RATE_LIMIT_PILOT_REGISTER_MAX: z.coerce.number().int().positive().default(5),
   // Admin operation quotas (high-volume/expensive operations e.g. treasury clawback, batch updates)
   ADMIN_QUOTA_CLAWBACK_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
   ADMIN_QUOTA_CLAWBACK_MAX: z.coerce.number().int().positive().default(10),

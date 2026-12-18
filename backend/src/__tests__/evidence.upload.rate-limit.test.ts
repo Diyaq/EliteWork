@@ -3,6 +3,7 @@ import request from "supertest";
 import { createEvidenceRouter } from "../routes/evidence.routes";
 import { RATE_LIMIT_CONFIG } from "../config/rateLimit";
 import { ErrorCode } from "../errors/errorCodes";
+import { EvidenceAccessDeniedError } from "../services/evidence.service";
 
 // The wallet is taken from a header so one test can act as several users.
 jest.mock("../middleware/auth.middleware", () => ({
@@ -70,6 +71,32 @@ describe("POST /evidence/video per-user rate limit", () => {
         await upload(app, "GWALLETA").expect(201);
         await upload(app, "GWALLETA").expect(429);
         await upload(app, "GWALLETB").expect(201);
+    });
+
+    it("counts failed uploads against the quota", async () => {
+        const { app, evidenceService } = buildApp({ ...BURST, max: 1 });
+        evidenceService.uploadVideoEvidence.mockRejectedValue(new EvidenceAccessDeniedError());
+
+        await upload(app).expect(403);
+        await upload(app).expect(429);
+
+        expect(evidenceService.uploadVideoEvidence).toHaveBeenCalledTimes(1);
+    });
+
+    it("cannot be bypassed by changing the client IP header", async () => {
+        const { app } = buildApp({ ...BURST, max: 1 });
+
+        await upload(app).set("X-Forwarded-For", "203.0.113.1").expect(201);
+        await upload(app).set("X-Forwarded-For", "203.0.113.2").expect(429);
+    });
+
+    it("allows uploads again once the window has elapsed", async () => {
+        const { app } = buildApp({ ...BURST, windowMs: 1000, max: 1 });
+
+        await upload(app).expect(201);
+        await upload(app).expect(429);
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        await upload(app).expect(201);
     });
 
     it("sends standard RateLimit headers", async () => {

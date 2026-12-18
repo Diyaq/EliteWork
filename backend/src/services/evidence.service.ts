@@ -4,6 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "../lib/db";
 import { IPFSService, ServiceUnavailableError } from "./ipfs.service";
 import { getAdminAllowlistLowercase } from "../lib/accessControl";
+import { evaluateEvidenceRetention, hasActiveDispute } from "../lib/evidenceRetention";
 import { env, runtimeEnvValue } from "../config/env";
 
 export class EvidenceAccessDeniedError extends Error {
@@ -19,6 +20,25 @@ export class EvidenceTradeNotFoundError extends Error {
     constructor() {
         super("Trade not found");
         this.name = "EvidenceTradeNotFoundError";
+    }
+}
+
+export class EvidenceNotFoundError extends Error {
+    status = 404;
+    constructor() {
+        super("Evidence not found");
+        this.name = "EvidenceNotFoundError";
+    }
+}
+
+export class EvidenceRetentionExpiredError extends Error {
+    status = 410;
+    constructor(
+        readonly retentionDays: number,
+        readonly expiredAt: Date,
+    ) {
+        super("Evidence is no longer available: the retention period has ended");
+        this.name = "EvidenceRetentionExpiredError";
     }
 }
 
@@ -51,15 +71,6 @@ class NoopEvidenceScanner implements EvidenceScanner {
     async scan(): Promise<EvidenceScanResult> {
         return { clean: true };
     }
-}
-
-function getEvidenceMetadataRetentionDays(): number {
-    return runtimeEnvValue("EVIDENCE_METADATA_RETENTION_DAYS");
-}
-
-function isEvidenceMetadataExpired(createdAt: Date): boolean {
-    const retentionMs = getEvidenceMetadataRetentionDays() * 24 * 60 * 60 * 1000;
-    return Date.now() - createdAt.getTime() > retentionMs;
 }
 
 const BLOCKED_GATEWAY_HOSTNAMES = new Set([
@@ -287,7 +298,7 @@ export class EvidenceService {
         });
 
         return records.map((r) => {
-            const retentionExpired = isEvidenceMetadataExpired(r.createdAt);
+            const retentionExpired = evaluateEvidenceRetention(r.createdAt).expired;
             return {
                 id: r.id,
                 cid: retentionExpired ? "redacted" : r.cid,
@@ -362,6 +373,41 @@ export class EvidenceService {
             cid,
             ipfsUrl: this.resolveGatewayUrl(cid),
         };
+    }
+
+    /**
+     * Check that the caller may stream the media behind a CID: they must be buyer
+     * or seller of a trade it was submitted to, or a mediator/admin, and the media
+     * must be within its retention period. The same file can be attached to several
+     * trades, so one permitted, unexpired record is enough.
+     */
+    async authorizeEvidenceAccess(cid: string, callerAddress: string): Promise<void> {
+        const records = await this.prisma.tradeEvidence.findMany({
+            where: { cid },
+            include: { trade: { include: { dispute: true } } },
+        });
+        if (records.length === 0) throw new EvidenceNotFoundError();
+
+        const caller = callerAddress.toLowerCase();
+        const isAdmin = getAdminAllowlistLowercase().has(caller);
+        const permitted = records.filter(
+            ({ trade }) =>
+                isAdmin ||
+                trade.buyerAddress.toLowerCase() === caller ||
+                trade.sellerAddress.toLowerCase() === caller,
+        );
+        if (permitted.length === 0) throw new EvidenceAccessDeniedError();
+
+        const decisions = permitted.map(({ createdAt, trade }) =>
+            evaluateEvidenceRetention(
+                createdAt,
+                hasActiveDispute(trade.status, trade.dispute?.status),
+            ),
+        );
+        if (decisions.every((decision) => decision.expired)) {
+            const latest = decisions.reduce((a, b) => (b.expiresAt > a.expiresAt ? b : a));
+            throw new EvidenceRetentionExpiredError(latest.retentionDays, latest.expiresAt);
+        }
     }
 
     /**

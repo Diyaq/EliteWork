@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { NextFunction, Request, Response, Router } from "express";
+import { NextFunction, Request, RequestHandler, Response, Router } from "express";
 import { prisma as defaultPrisma } from "../lib/db";
 import { authMiddleware } from "../middleware/auth.middleware";
 import { AuthRequest } from "../services/auth.service";
@@ -10,6 +10,12 @@ import { listTradesQuerySchema } from "../schemas/trade.schemas";
 import { pilotRegisterSchema } from "../schemas/cooperative.schemas";
 import { cooperativeService } from "../services/cooperative.service";
 import { requireCooperativeMember } from "../middleware/cooperative.middleware";
+import { RATE_LIMIT_CONFIG } from "../config/rateLimit";
+import { createPublicIpRateLimiter } from "../lib/rateLimit";
+
+// Registration is public, so it is limited per client IP. One shared instance:
+// the router is mounted under several prefixes and they must share a quota.
+const defaultPilotRegisterLimiter = createPublicIpRateLimiter(RATE_LIMIT_CONFIG.pilotRegister);
 
 /**
  * Cooperative pilot routes (issues #43/#44/#494).
@@ -20,13 +26,17 @@ import { requireCooperativeMember } from "../middleware/cooperative.middleware";
  * any cooperative. Membership/admin mapping lives in
  * `lib/cooperativeAccess.ts` until the ADR-006 tables land.
  */
-export function createCooperativeRouter(prisma: PrismaClient = defaultPrisma) {
+export function createCooperativeRouter(
+  prisma: PrismaClient = defaultPrisma,
+  pilotRegisterLimiter: RequestHandler = defaultPilotRegisterLimiter,
+) {
   const router = Router();
   const tradeService = new TradeService(prisma);
 
   // Pilot program registration (#494)
   router.post(
     "/pilot-register",
+    pilotRegisterLimiter,
     validateRequest({ body: pilotRegisterSchema }),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
@@ -41,6 +51,7 @@ export function createCooperativeRouter(prisma: PrismaClient = defaultPrisma) {
   // Full-path alias
   router.post(
     "/api/cooperatives/pilot-register",
+    pilotRegisterLimiter,
     validateRequest({ body: pilotRegisterSchema }),
     async (req: Request, res: Response, next: NextFunction) => {
       try {

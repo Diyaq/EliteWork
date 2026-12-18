@@ -17,6 +17,7 @@ jest.mock("../middleware/auth.middleware", () => ({
 describe("Evidence routes streaming fallback", () => {
     it("returns 502 when IPFS streaming is unavailable", async () => {
         const evidenceService = {
+            authorizeEvidenceAccess: jest.fn().mockResolvedValue(undefined),
             streamFromIPFS: jest.fn().mockRejectedValue(new ServiceUnavailableError()),
         } as unknown as EvidenceService;
 

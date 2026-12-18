@@ -2656,6 +2656,24 @@ paths:
                 $ref: "#/components/schemas/AppErrorResponse"
         "401":
           $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          description: Caller is not a party to the trade, a mediator or an admin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: No evidence record exists for this CID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "410":
+          description: The evidence is past its retention period.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "502":
           description: Upstream IPFS gateway could not stream the content.
           content:
